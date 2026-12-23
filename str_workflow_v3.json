@@ -1,0 +1,301 @@
+{
+  "name": "STR Investment Discovery Workflow v3.0",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "id": "node-schedule"
+    },
+    {
+      "parameters": {
+        "url": "http://str-app:8000/api/v1/markets",
+        "authentication": "none",
+        "options": {}
+      },
+      "name": "Get Target Markets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [460, 300],
+      "id": "node-get-markets"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Filter to top markets\nconst markets = $input.item.json.data || [];\nconst topMarkets = markets.filter(m => m.market_score >= 80);\n\n// Return markets for processing\nreturn topMarkets.map(market => ({\n  json: {\n    city: market.city,\n    state: market.state,\n    market_score: market.market_score,\n    tier: market.tier\n  }\n}));"
+      },
+      "name": "Filter Top Markets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300],
+      "id": "node-filter-markets"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.example.com/properties?city=' + $json.city + '&state=' + $json.state }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "Search Properties",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 300],
+      "id": "node-search-properties",
+      "notes": "Replace URL with actual property API (Zillow, Redfin, etc.)"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Process property data\nconst properties = $input.item.json.properties || [];\n\n// Filter by criteria from PRD\nconst filtered = properties.filter(p => {\n  const price = p.price || 0;\n  const bedrooms = p.bedrooms || 0;\n  \n  return (\n    price >= 200000 &&\n    price <= 3000000 &&\n    bedrooms >= 2 &&\n    bedrooms <= 8\n  );\n});\n\n// Format for API\nreturn filtered.slice(0, 20).map(p => ({\n  json: {\n    address: p.address,\n    city: p.city,\n    state: p.state,\n    zip_code: p.zip,\n    price: p.price,\n    bedrooms: p.bedrooms,\n    bathrooms: p.bathrooms,\n    sqft: p.sqft,\n    property_type: p.type || 'single_family',\n    year_built: p.year_built,\n    listing_url: p.url\n  }\n}));"
+      },
+      "name": "Filter & Format Properties",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "id": "node-format-properties"
+    },
+    {
+      "parameters": {
+        "url": "http://str-app:8000/api/v1/properties",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "name": "Create Property",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1340, 300],
+      "id": "node-create-property"
+    },
+    {
+      "parameters": {
+        "url": "http://str-app:8000/api/v1/analysis/score",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"property_id\": \"{{ $json.data.id }}\",\n  \"analysis_type\": \"full\",\n  \"include_ai\": true\n}",
+        "options": {}
+      },
+      "name": "Analyze Property",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1560, 300],
+      "id": "node-analyze-property"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-grade",
+              "leftValue": "={{ $json.data.grade }}",
+              "rightValue": "A",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "condition-grade-b",
+              "leftValue": "={{ $json.data.grade }}",
+              "rightValue": "B",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "name": "Check Grade",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1780, 300],
+      "id": "node-check-grade"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=🏠 **New Investment Opportunity!**\n\n📍 **Address:** {{ $json.data.address }}\n💰 **Price:** ${{ $json.data.price.toLocaleString() }}\n🛏️ **Beds/Baths:** {{ $json.data.bedrooms }}/{{ $json.data.bathrooms }}\n\n📊 **Score:** {{ $json.data.composite_score }}/100 ({{ $json.data.grade }})\n📈 **ROI:** {{ ($json.data.financial_summary.total_return_with_tax * 100).toFixed(1) }}%\n💵 **Tax Savings:** ${{ $json.data.financial_summary.tax_savings.toLocaleString() }}\n\n✅ **Recommendation:** {{ $json.data.recommendation }}\n\n🔗 [View Details]({{ $json.data.listing_url }})",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [2000, 200],
+      "id": "node-telegram"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.EMAIL_ADDRESS }}",
+        "toEmail": "={{ $env.NOTIFICATION_EMAIL }}",
+        "subject": "=🏠 New A/B Grade Property: {{ $json.data.address }}",
+        "text": "=A new high-scoring property has been discovered!\n\nAddress: {{ $json.data.address }}\nPrice: ${{ $json.data.price }}\nScore: {{ $json.data.composite_score }}/100 ({{ $json.data.grade }})\n\nView in dashboard for full analysis."
+      },
+      "name": "Send Email Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2000, 400],
+      "id": "node-email"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Log skipped properties for later review\nconsole.log('Skipped property with grade:', $json.data?.grade);\nreturn { json: { status: 'skipped', grade: $json.data?.grade } };"
+      },
+      "name": "Log Skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 600],
+      "id": "node-log-skipped"
+    },
+    {
+      "parameters": {},
+      "name": "Error Handler",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1120, 500],
+      "id": "node-error-handler"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Target Markets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Target Markets": {
+      "main": [
+        [
+          {
+            "node": "Filter Top Markets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Top Markets": {
+      "main": [
+        [
+          {
+            "node": "Search Properties",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Properties": {
+      "main": [
+        [
+          {
+            "node": "Filter & Format Properties",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Format Properties": {
+      "main": [
+        [
+          {
+            "node": "Create Property",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Property": {
+      "main": [
+        [
+          {
+            "node": "Analyze Property",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Property": {
+      "main": [
+        [
+          {
+            "node": "Check Grade",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Grade": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "America/New_York"
+  },
+  "tags": [
+    {
+      "name": "str-investment"
+    },
+    {
+      "name": "production"
+    }
+  ],
+  "createdAt": "2026-01-11T08:00:00.000Z",
+  "updatedAt": "2026-01-11T08:00:00.000Z"
+}

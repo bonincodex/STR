@@ -1,0 +1,532 @@
+{
+  "name": "STR Investment Analyzer - Tax Optimization Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "feedUrl": "https://gmail.com",
+        "options": {}
+      },
+      "id": "f8b0c2e1-8c5d-4a2f-9e3b-1d7c6f4a8b9e",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "imap": {
+          "id": "gmail_credentials",
+          "name": "Gmail IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "filter_zillow_redfin",
+              "leftValue": "={{ $json.subject }}",
+              "rightValue": "Zillow|Redfin|New Listing",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a3d5e7f9-2b4c-6e8a-0f1d-3c5b7e9a2f4d",
+      "name": "Filter Real Estate Emails",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract property details from email content\nconst emailBody = $input.first().json.text || $input.first().json.html;\nconst subject = $input.first().json.subject;\n\n// Regular expressions to extract property information\nconst priceRegex = /\\$([\\d,]+)/g;\nconst addressRegex = /\\d+\\s+[\\w\\s]+(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Boulevard|Blvd|Way|Circle|Cir|Court|Ct|Place|Pl)[\\w\\s]*,\\s*[\\w\\s]+,\\s*[A-Z]{2}/gi;\nconst bedroomRegex = /(\\d+)\\s*(?:bed|bedroom|br)/gi;\nconst bathroomRegex = /(\\d+)\\s*(?:bath|bathroom|ba)/gi;\nconst sqftRegex = /(\\d+[,\\d]*)\\s*(?:sq\\s*ft|sqft|square\\s*feet)/gi;\n\n// Extract data\nconst prices = emailBody.match(priceRegex);\nconst addresses = emailBody.match(addressRegex);\nconst bedrooms = emailBody.match(bedroomRegex);\nconst bathrooms = emailBody.match(bathroomRegex);\nconst sqft = emailBody.match(sqftRegex);\n\n// Extract URLs for detailed scraping\nconst urlRegex = /https?:\\/\\/(?:www\\.)?(zillow|redfin)\\.com\\/[^\\s<>\"]+/gi;\nconst propertyUrls = emailBody.match(urlRegex);\n\n// Parse and clean data\nfunction parsePrice(priceStr) {\n  if (!priceStr) return null;\n  return parseInt(priceStr.replace(/[^\\d]/g, ''));\n}\n\nfunction parseNumber(str) {\n  if (!str) return null;\n  const match = str.match(/\\d+/);\n  return match ? parseInt(match[0]) : null;\n}\n\nfunction parseAddress(addr) {\n  if (!addr) return null;\n  const parts = addr.split(',');\n  return {\n    full: addr.trim(),\n    street: parts[0]?.trim(),\n    city: parts[1]?.trim(),\n    state: parts[2]?.trim()\n  };\n}\n\n// Create structured output\nconst properties = [];\n\nif (propertyUrls && propertyUrls.length > 0) {\n  propertyUrls.forEach((url, index) => {\n    const property = {\n      url: url,\n      price: prices && prices[index] ? parsePrice(prices[index]) : null,\n      address: addresses && addresses[index] ? parseAddress(addresses[index]) : null,\n      bedrooms: bedrooms && bedrooms[index] ? parseNumber(bedrooms[index]) : null,\n      bathrooms: bathrooms && bathrooms[index] ? parseNumber(bathrooms[index]) : null,\n      sqft: sqft && sqft[index] ? parseNumber(sqft[index]) : null,\n      source: url.includes('zillow') ? 'zillow' : 'redfin',\n      emailSubject: subject,\n      extractedAt: new Date().toISOString()\n    };\n    \n    // Filter criteria for STR investment\n    if (property.price && property.price >= 800000 && property.price <= 3000000) {\n      if (property.bedrooms && property.bedrooms >= 2 && property.bedrooms <= 5) {\n        properties.push(property);\n      }\n    }\n  });\n}\n\nreturn properties.map(prop => ({ json: prop }));"
+      },
+      "id": "b7e9f1a3-4d6c-8e2a-5f7b-9c1e3a5d7f9b",
+      "name": "Parse Property Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "c9f1e3a5-6d8b-2e4a-7f9c-1e3a5d7f9b1c",
+      "name": "Scrape Property Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Enhanced property details extraction\nconst html = $input.first().json.data;\nconst cheerio = require('cheerio');\nconst $ = cheerio.load(html);\n\nconst propertyData = $input.first().json;\n\n// Zillow-specific selectors\nif (propertyData.source === 'zillow') {\n  const enhancedData = {\n    ...propertyData,\n    listPrice: $('[data-testid=\"price\"]').text().replace(/[^\\d]/g, ''),\n    yearBuilt: $('[data-testid=\"built-year\"]').text(),\n    lotSize: $('[data-testid=\"lot-size\"]').text(),\n    propertyType: $('[data-testid=\"home-type\"]').text(),\n    description: $('.Text-c11n-8-84-3__sc-aiai24-0').text(),\n    features: [],\n    photos: []\n  };\n  \n  // Extract key features\n  $('.Text-c11n-8-84-3__sc-aiai24-0').each((i, elem) => {\n    const text = $(elem).text().toLowerCase();\n    if (text.includes('view') || text.includes('hot tub') || \n        text.includes('pool') || text.includes('fireplace') ||\n        text.includes('deck') || text.includes('patio')) {\n      enhancedData.features.push(text);\n    }\n  });\n  \n  // Extract photo URLs\n  $('img[src*=\"photos.zillowstatic.com\"]').each((i, elem) => {\n    enhancedData.photos.push($(elem).attr('src'));\n  });\n  \n  return [{ json: enhancedData }];\n}\n\n// Redfin-specific selectors\nif (propertyData.source === 'redfin') {\n  const enhancedData = {\n    ...propertyData,\n    listPrice: $('.price').text().replace(/[^\\d]/g, ''),\n    yearBuilt: $('.keyDetail:contains(\"Built\")').next().text(),\n    lotSize: $('.keyDetail:contains(\"Lot Size\")').next().text(),\n    propertyType: $('.home-main-stats-variant-value').first().text(),\n    description: $('.remarks').text(),\n    features: [],\n    photos: []\n  };\n  \n  // Extract features\n  $('.amenity-group .amenity').each((i, elem) => {\n    enhancedData.features.push($(elem).text());\n  });\n  \n  // Extract photos\n  $('.photo-carousel img').each((i, elem) => {\n    enhancedData.photos.push($(elem).attr('src'));\n  });\n  \n  return [{ json: enhancedData }];\n}\n\nreturn [{ json: propertyData }];"
+      },
+      "id": "d1e3a5c7-8f2b-4e6a-9d1c-3e5a7c9f1e3a",
+      "name": "Extract Enhanced Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Construct Airbnb search URL for competitor analysis\nconst property = $input.first().json;\n\nif (!property.address || !property.address.city || !property.address.state) {\n  return [{ json: { error: 'Missing address information' } }];\n}\n\nconst city = property.address.city.replace(/\\s+/g, '-').toLowerCase();\nconst state = property.address.state.toUpperCase();\n\n// Construct Airbnb search URL\nconst searchUrl = `https://www.airbnb.com/s/${city}--${state}--United-States/homes?` +\n  `adults=2&children=0&infants=0&pets=0&` +\n  `checkin=2024-12-20&checkout=2024-12-22&` +\n  `search_type=pagination&` +\n  `property_type_id[]=1&property_type_id[]=2&` + // Entire home\n  `min_bedrooms=${Math.max(1, (property.bedrooms || 2) - 1)}&` +\n  `max_bedrooms=${(property.bedrooms || 2) + 1}`;\n\nreturn [{\n  json: {\n    ...property,\n    airbnbSearchUrl: searchUrl,\n    searchCity: city,\n    searchState: state\n  }\n}];"
+      },
+      "id": "e5a7c9f1-2e4a-6d8b-1f3c-5e7a9c1f3e5a",
+      "name": "Build Airbnb Search URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.airbnbSearchUrl }}",
+        "options": {
+          "headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.5",
+            "Accept-Encoding": "gzip, deflate",
+            "Connection": "keep-alive"
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "f7c9e1a3-4f6b-8d2a-5e7c-9f1e3a5c7f9e",
+      "name": "Scrape Airbnb Competitors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Airbnb competitor data\nconst html = $input.first().json.data;\nconst propertyData = $input.first().json;\n\n// Simple regex-based extraction (more reliable than cheerio for dynamic content)\nconst priceRegex = /\\$\\d+/g;\nconst ratingRegex = /\\d\\.\\d+\\s*[STAR]/g;\nconst titleRegex = /\"name\":\"([^\"]+)\"/g;\n\n// Extract competitor data\nconst prices = [];\nconst ratings = [];\nconst titles = [];\n\nlet priceMatch;\nwhile ((priceMatch = priceRegex.exec(html)) !== null) {\n  const price = parseInt(priceMatch[0].replace('$', ''));\n  if (price > 50 && price < 2000) { // Reasonable nightly rate range\n    prices.push(price);\n  }\n}\n\nlet ratingMatch;\nwhile ((ratingMatch = ratingRegex.exec(html)) !== null) {\n  const rating = parseFloat(ratingMatch[0].replace('[STAR]', ''));\n  if (rating >= 3.0 && rating <= 5.0) {\n    ratings.push(rating);\n  }\n}\n\nlet titleMatch;\nwhile ((titleMatch = titleRegex.exec(html)) !== null) {\n  titles.push(titleMatch[1]);\n}\n\n// Calculate market statistics\nconst validPrices = prices.slice(0, 10); // Top 10 results\nconst avgPrice = validPrices.length > 0 ? \n  validPrices.reduce((a, b) => a + b, 0) / validPrices.length : 0;\nconst minPrice = validPrices.length > 0 ? Math.min(...validPrices) : 0;\nconst maxPrice = validPrices.length > 0 ? Math.max(...validPrices) : 0;\n\nconst avgRating = ratings.length > 0 ? \n  ratings.reduce((a, b) => a + b, 0) / ratings.length : 0;\n\n// Analyze titles for key features\nconst keyFeatures = {\n  oceanView: titles.filter(t => t.toLowerCase().includes('ocean')).length,\n  mountainView: titles.filter(t => t.toLowerCase().includes('mountain')).length,\n  hotTub: titles.filter(t => t.toLowerCase().includes('hot tub')).length,\n  pool: titles.filter(t => t.toLowerCase().includes('pool')).length,\n  luxury: titles.filter(t => t.toLowerCase().includes('luxury')).length\n};\n\nreturn [{\n  json: {\n    ...propertyData,\n    marketAnalysis: {\n      competitorCount: validPrices.length,\n      avgNightlyRate: Math.round(avgPrice),\n      priceRange: {\n        min: minPrice,\n        max: maxPrice\n      },\n      avgRating: Math.round(avgRating * 10) / 10,\n      keyFeatures: keyFeatures,\n      competitorPrices: validPrices,\n      competitorTitles: titles.slice(0, 5)\n    }\n  }\n}];\n"
+      },
+      "id": "a1c3e5f7-6b8d-2f4a-9e1c-3a5c7e9f1a3c",
+      "name": "Parse Competitor Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 300]
+    },
+    {
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "prompt": "=You are an expert STR (Short-Term Rental) market analyst and tax optimization specialist. Analyze the following property for its investment potential, focusing on tax optimization through depreciation and STR income potential.\n\n**Property Details:**\n- Address: {{ $json.address.full }}\n- Price: ${{ $json.price }}\n- Bedrooms: {{ $json.bedrooms }}\n- Bathrooms: {{ $json.bathrooms }}\n- Square Feet: {{ $json.sqft }}\n- Year Built: {{ $json.yearBuilt }}\n- Property Type: {{ $json.propertyType }}\n- Features: {{ $json.features.join(', ') }}\n\n**Market Analysis:**\n- Competitor Count: {{ $json.marketAnalysis.competitorCount }}\n- Average Nightly Rate: ${{ $json.marketAnalysis.avgNightlyRate }}\n- Price Range: ${{ $json.marketAnalysis.priceRange.min }} - ${{ $json.marketAnalysis.priceRange.max }}\n- Average Rating: {{ $json.marketAnalysis.avgRating }}\n- Key Market Features: {{ JSON.stringify($json.marketAnalysis.keyFeatures) }}\n\n**Analysis Requirements:**\n\n1. **STR Revenue Potential:**\n   - Estimate realistic nightly rate range for this property\n   - Estimate annual occupancy rate (consider seasonality)\n   - Calculate projected annual gross revenue\n   - Identify key value-add opportunities\n\n2. **Tax Optimization Analysis:**\n   - Estimate building vs land value split (for depreciation)\n   - Identify potential for cost segregation study\n   - Estimate first-year depreciation potential\n   - Calculate potential \"paper loss\" for tax benefits\n\n3. **Investment Scoring (1-10 scale):**\n   - Revenue Potential Score\n   - Tax Optimization Score\n   - Market Competition Score\n   - Overall Investment Score\n\n4. **Risk Assessment:**\n   - Local STR regulation risks\n   - Market saturation concerns\n   - Seasonal demand variations\n   - Maintenance and management challenges\n\n5. **Recommendations:**\n   - Should this property be pursued? (Yes/No/Maybe)\n   - Key next steps for due diligence\n   - Suggested improvements for maximizing returns\n\nProvide your analysis in a structured format with specific numbers and actionable insights. Focus on the tax optimization potential for a high-income investor (37% federal + 13.3% CA tax bracket).",
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 2000
+        }
+      },
+      "id": "b3e5a7c9-8d1f-4a6c-2e5b-7c9e1a3c5e7b",
+      "name": "AI Market Analysis",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [2000, 300],
+      "credentials": {
+        "googleGeminiApi": {
+          "id": "gemini_api_key",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI analysis and extract structured data\nconst aiResponse = $input.first().json.response || $input.first().json.text;\nconst propertyData = $input.first().json;\n\n// Extract numerical values from AI response\nfunction extractNumber(text, pattern) {\n  const match = text.match(pattern);\n  return match ? parseFloat(match[1].replace(/[^\\d.]/g, '')) : null;\n}\n\nfunction extractScore(text, scoreType) {\n  const pattern = new RegExp(`${scoreType}[^\\\\d]*([\\\\d.]+)`, 'i');\n  return extractNumber(text, pattern);\n}\n\n// Extract key metrics\nconst nightlyRateMatch = aiResponse.match(/nightly rate[^\\$]*\\$([\\d,]+)\\s*-\\s*\\$([\\d,]+)/i);\nconst occupancyMatch = aiResponse.match(/occupancy rate[^\\d]*([\\d.]+)%/i);\nconst revenueMatch = aiResponse.match(/annual.*revenue[^\\$]*\\$([\\d,]+)/i);\nconst depreciationMatch = aiResponse.match(/depreciation[^\\$]*\\$([\\d,]+)/i);\n\n// Extract scores\nconst revenueScore = extractScore(aiResponse, 'revenue.*score') || extractScore(aiResponse, 'revenue potential');\nconst taxScore = extractScore(aiResponse, 'tax.*score') || extractScore(aiResponse, 'tax optimization');\nconst competitionScore = extractScore(aiResponse, 'competition.*score') || extractScore(aiResponse, 'market competition');\nconst overallScore = extractScore(aiResponse, 'overall.*score') || extractScore(aiResponse, 'investment score');\n\n// Extract recommendation\nconst recommendationMatch = aiResponse.match(/should.*pursued[^:]*:?\\s*(yes|no|maybe)/i);\nconst recommendation = recommendationMatch ? recommendationMatch[1].toLowerCase() : 'unknown';\n\n// Calculate financial projections\nconst estimatedNightlyRate = nightlyRateMatch ? \n  (parseInt(nightlyRateMatch[1].replace(/,/g, '')) + parseInt(nightlyRateMatch[2].replace(/,/g, ''))) / 2 : \n  propertyData.marketAnalysis.avgNightlyRate;\n\nconst estimatedOccupancy = occupancyMatch ? parseFloat(occupancyMatch[1]) / 100 : 0.65;\nconst annualRevenue = Math.round(estimatedNightlyRate * estimatedOccupancy * 365);\n\n// Estimate expenses (typical STR costs)\nconst propertyPrice = propertyData.price || 0;\nconst annualExpenses = {\n  mortgage: Math.round(propertyPrice * 0.8 * 0.06), // 80% LTV, 6% rate\n  propertyTax: Math.round(propertyPrice * 0.015), // 1.5% property tax\n  insurance: Math.round(propertyPrice * 0.005), // 0.5% insurance\n  maintenance: Math.round(annualRevenue * 0.15), // 15% of revenue\n  management: Math.round(annualRevenue * 0.10), // 10% management\n  utilities: 6000, // Estimated annual utilities\n  supplies: 3000 // Cleaning supplies, amenities\n};\n\nconst totalExpenses = Object.values(annualExpenses).reduce((a, b) => a + b, 0);\nconst netOperatingIncome = annualRevenue - totalExpenses;\n\n// Tax benefits calculation\nconst buildingValue = Math.round(propertyPrice * 0.8); // 80% building, 20% land\nconst annualDepreciation = Math.round(buildingValue / 27.5); // Residential depreciation\nconst costSegregationBonus = Math.round(buildingValue * 0.3 * 0.8); // 30% eligible for bonus depreciation\nconst firstYearDepreciation = annualDepreciation + costSegregationBonus;\n\n// Paper loss calculation\nconst paperLoss = Math.max(0, totalExpenses + firstYearDepreciation - annualRevenue);\nconst taxSavings = Math.round(paperLoss * 0.503); // 37% federal + 13.3% CA\n\n// Investment metrics\nconst downPayment = Math.round(propertyPrice * 0.2); // 20% down\nconst cashOnCashROI = netOperatingIncome > 0 ? (netOperatingIncome / downPayment * 100) : 0;\n\nconst analysisResult = {\n  ...propertyData,\n  aiAnalysis: {\n    fullResponse: aiResponse,\n    recommendation: recommendation,\n    scores: {\n      revenue: revenueScore,\n      taxOptimization: taxScore,\n      competition: competitionScore,\n      overall: overallScore\n    }\n  },\n  financialProjection: {\n    estimatedNightlyRate: estimatedNightlyRate,\n    estimatedOccupancy: Math.round(estimatedOccupancy * 100),\n    annualRevenue: annualRevenue,\n    annualExpenses: annualExpenses,\n    totalExpenses: totalExpenses,\n    netOperatingIncome: netOperatingIncome,\n    cashOnCashROI: Math.round(cashOnCashROI * 10) / 10\n  },\n  taxOptimization: {\n    buildingValue: buildingValue,\n    annualDepreciation: annualDepreciation,\n    firstYearDepreciation: firstYearDepreciation,\n    paperLoss: paperLoss,\n    estimatedTaxSavings: taxSavings\n  },\n  investmentMetrics: {\n    downPayment: downPayment,\n    totalCashRequired: downPayment + 50000, // Include closing costs and reserves\n    breakEvenOccupancy: Math.round((totalExpenses / (estimatedNightlyRate * 365)) * 100),\n    paybackPeriod: taxSavings > 0 ? Math.round(downPayment / (netOperatingIncome + taxSavings) * 10) / 10 : null\n  },\n  processedAt: new Date().toISOString()\n};\n\nreturn [{ json: analysisResult }];"
+      },
+      "id": "c5e7a9c1-2f4b-6d8a-3e5c-7a9c1e3c5e7a",
+      "name": "Process AI Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "high_potential_filter",
+              "leftValue": "={{ $json.aiAnalysis.scores.overall }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "tax_benefit_filter",
+              "leftValue": "={{ $json.taxOptimization.estimatedTaxSavings }}",
+              "rightValue": 100000,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "positive_recommendation",
+              "leftValue": "={{ $json.aiAnalysis.recommendation }}",
+              "rightValue": "no",
+              "operator": {
+                "type": "string",
+                "operation": "notEqual"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d7a9c1e3-4f6b-8d2a-5e7c-9a1c3e5d7a9c",
+      "name": "Filter High Potential Properties",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2440, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "@boninaigc",
+        "text": "=[STR] **HIGH POTENTIAL STR INVESTMENT FOUND!** [STR]\n\n[ADDR] **Property**: {{ $json.address.full }}\n[PRICE] **Price**: ${{ $json.price.toLocaleString() }}\n[TYPE] **Details**: {{ $json.bedrooms }}BR/{{ $json.bathrooms }}BA, {{ $json.sqft }} sqft\n\n[AI] **AI Analysis Scores** (1-10):\n• Overall Score: {{ $json.aiAnalysis.scores.overall }}/10\n• Revenue Potential: {{ $json.aiAnalysis.scores.revenue }}/10\n• Tax Optimization: {{ $json.aiAnalysis.scores.taxOptimization }}/10\n\n[FINANCE] **Financial Projections**:\n• Est. Nightly Rate: ${{ $json.financialProjection.estimatedNightlyRate }}\n• Annual Revenue: ${{ $json.financialProjection.annualRevenue.toLocaleString() }}\n• Cash-on-Cash ROI: {{ $json.financialProjection.cashOnCashROI }}%\n\n[TAX] **Tax Benefits**:\n• First Year Depreciation: ${{ $json.taxOptimization.firstYearDepreciation.toLocaleString() }}\n• Estimated Tax Savings: ${{ $json.taxOptimization.estimatedTaxSavings.toLocaleString() }}\n• Paper Loss: ${{ $json.taxOptimization.paperLoss.toLocaleString() }}\n\n[AI] **AI Recommendation**: {{ $json.aiAnalysis.recommendation.toUpperCase() }}\n\n[LINK] **Property Link**: {{ $json.url }}\n\n**Rate this opportunity (1-10):**\n[1] [2] [3] [4] [5] [6] [7] [8] [9] [10]",
+        "additionalFields": {
+          "replyMarkup": {
+            "inlineKeyboard": {
+              "rows": [
+                {
+                  "buttons": [
+                    {
+                      "text": "[FIRE] Interested",
+                      "callbackData": "interested_{{ $json.url.split('/').pop() }}"
+                    },
+                    {
+                      "text": "[REPORT] Full Report",
+                      "callbackData": "report_{{ $json.url.split('/').pop() }}"
+                    },
+                    {
+                      "text": "[SKIP] Skip",
+                      "callbackData": "skip_{{ $json.url.split('/').pop() }}"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "id": "e9c1e3a5-6f8b-2d4a-7e9c-1e3a5c7e9c1e",
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [2660, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot_token",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": "1BvxPOcCsuIr4nOhyQk8QjYjt7BvxPOcCsuIr4nOhyQk8",
+        "sheetName": "STR_Investment_Pipeline",
+        "columnToMatchOn": "Property_URL",
+        "valueToMatchOn": "={{ $json.url }}",
+        "options": {
+          "valueInputMode": "USER_ENTERED"
+        },
+        "fieldsUi": {
+          "values": [
+            {
+              "column": "Timestamp",
+              "value": "={{ $json.processedAt }}"
+            },
+            {
+              "column": "Property_URL",
+              "value": "={{ $json.url }}"
+            },
+            {
+              "column": "Address",
+              "value": "={{ $json.address.full }}"
+            },
+            {
+              "column": "Price",
+              "value": "={{ $json.price }}"
+            },
+            {
+              "column": "Bedrooms",
+              "value": "={{ $json.bedrooms }}"
+            },
+            {
+              "column": "Bathrooms",
+              "value": "={{ $json.bathrooms }}"
+            },
+            {
+              "column": "Square_Feet",
+              "value": "={{ $json.sqft }}"
+            },
+            {
+              "column": "Overall_Score",
+              "value": "={{ $json.aiAnalysis.scores.overall }}"
+            },
+            {
+              "column": "Revenue_Score",
+              "value": "={{ $json.aiAnalysis.scores.revenue }}"
+            },
+            {
+              "column": "Tax_Score",
+              "value": "={{ $json.aiAnalysis.scores.taxOptimization }}"
+            },
+            {
+              "column": "Est_Nightly_Rate",
+              "value": "={{ $json.financialProjection.estimatedNightlyRate }}"
+            },
+            {
+              "column": "Annual_Revenue",
+              "value": "={{ $json.financialProjection.annualRevenue }}"
+            },
+            {
+              "column": "Cash_on_Cash_ROI",
+              "value": "={{ $json.financialProjection.cashOnCashROI }}"
+            },
+            {
+              "column": "Tax_Savings",
+              "value": "={{ $json.taxOptimization.estimatedTaxSavings }}"
+            },
+            {
+              "column": "Paper_Loss",
+              "value": "={{ $json.taxOptimization.paperLoss }}"
+            },
+            {
+              "column": "AI_Recommendation",
+              "value": "={{ $json.aiAnalysis.recommendation }}"
+            },
+            {
+              "column": "Status",
+              "value": "New_Lead"
+            }
+          ]
+        }
+      },
+      "id": "f1e3a5c7-8f2b-4e6a-9d1c-3e5a7c9f1e3a",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [2880, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "google_sheets_oauth",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.EMAIL_FROM }}",
+        "toEmail": "={{ $env.EMAIL_TO }}",
+        "subject": "=[STR] STR Investment Alert: {{ $json.address.city }}, {{ $json.address.state }} - Score {{ $json.aiAnalysis.scores.overall }}/10",
+        "emailFormat": "html",
+        "message": "=<!DOCTYPE html>\n<html>\n<head>\n    <style>\n        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; text-align: center; }\n        .content { padding: 20px; }\n        .metric-box { background: #f8f9fa; border-left: 4px solid #007bff; padding: 15px; margin: 10px 0; }\n        .highlight { background: #fff3cd; border: 1px solid #ffeaa7; padding: 10px; border-radius: 5px; }\n        .footer { background: #f8f9fa; padding: 15px; text-align: center; font-size: 12px; }\n        table { width: 100%; border-collapse: collapse; margin: 15px 0; }\n        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }\n        th { background-color: #f2f2f2; }\n    </style>\n</head>\n<body>\n    <div class=\"header\">\n        <h1>[STR] High-Potential STR Investment Opportunity</h1>\n        <h2>{{ $json.address.full }}</h2>\n    </div>\n    \n    <div class=\"content\">\n        <div class=\"highlight\">\n            <h3>[TARGET] AI Analysis Summary</h3>\n            <p><strong>Overall Investment Score:</strong> {{ $json.aiAnalysis.scores.overall }}/10</p>\n            <p><strong>Recommendation:</strong> {{ $json.aiAnalysis.recommendation.toUpperCase() }}</p>\n        </div>\n        \n        <div class=\"metric-box\">\n            <h3>[DATA] Property Details</h3>\n            <table>\n                <tr><td><strong>Price</strong></td><td>${{ $json.price.toLocaleString() }}</td></tr>\n                <tr><td><strong>Bedrooms/Bathrooms</strong></td><td>{{ $json.bedrooms }}BR / {{ $json.bathrooms }}BA</td></tr>\n                <tr><td><strong>Square Feet</strong></td><td>{{ $json.sqft }} sqft</td></tr>\n                <tr><td><strong>Year Built</strong></td><td>{{ $json.yearBuilt }}</td></tr>\n                <tr><td><strong>Property Type</strong></td><td>{{ $json.propertyType }}</td></tr>\n            </table>\n        </div>\n        \n        <div class=\"metric-box\">\n            <h3>[FINANCE] Financial Projections</h3>\n            <table>\n                <tr><td><strong>Estimated Nightly Rate</strong></td><td>${{ $json.financialProjection.estimatedNightlyRate }}</td></tr>\n                <tr><td><strong>Estimated Occupancy</strong></td><td>{{ $json.financialProjection.estimatedOccupancy }}%</td></tr>\n                <tr><td><strong>Annual Revenue</strong></td><td>${{ $json.financialProjection.annualRevenue.toLocaleString() }}</td></tr>\n                <tr><td><strong>Net Operating Income</strong></td><td>${{ $json.financialProjection.netOperatingIncome.toLocaleString() }}</td></tr>\n                <tr><td><strong>Cash-on-Cash ROI</strong></td><td>{{ $json.financialProjection.cashOnCashROI }}%</td></tr>\n            </table>\n        </div>\n        \n        <div class=\"metric-box\">\n            <h3>[TAX] Tax Optimization Benefits</h3>\n            <table>\n                <tr><td><strong>Building Value (Depreciable)</strong></td><td>${{ $json.taxOptimization.buildingValue.toLocaleString() }}</td></tr>\n                <tr><td><strong>First Year Depreciation</strong></td><td>${{ $json.taxOptimization.firstYearDepreciation.toLocaleString() }}</td></tr>\n                <tr><td><strong>Estimated Paper Loss</strong></td><td>${{ $json.taxOptimization.paperLoss.toLocaleString() }}</td></tr>\n                <tr><td><strong>Estimated Tax Savings</strong></td><td>${{ $json.taxOptimization.estimatedTaxSavings.toLocaleString() }}</td></tr>\n            </table>\n        </div>\n        \n        <div class=\"metric-box\">\n            <h3>[MARKET] Market Analysis</h3>\n            <table>\n                <tr><td><strong>Competitor Count</strong></td><td>{{ $json.marketAnalysis.competitorCount }}</td></tr>\n                <tr><td><strong>Market Avg Rate</strong></td><td>${{ $json.marketAnalysis.avgNightlyRate }}</td></tr>\n                <tr><td><strong>Market Price Range</strong></td><td>${{ $json.marketAnalysis.priceRange.min }} - ${{ $json.marketAnalysis.priceRange.max }}</td></tr>\n                <tr><td><strong>Avg Market Rating</strong></td><td>{{ $json.marketAnalysis.avgRating }} [STAR]</td></tr>\n            </table>\n        </div>\n        \n        <div class=\"highlight\">\n            <h3>[LINK] Next Steps</h3>\n            <p><a href=\"{{ $json.url }}\" target=\"_blank\">View Property Listing</a></p>\n            <p>This analysis was generated automatically. Please conduct your own due diligence before making any investment decisions.</p>\n        </div>\n    </div>\n    \n    <div class=\"footer\">\n        <p>Generated by STR Investment Analyzer | {{ $json.processedAt }}</p>\n    </div>\n</body>\n</html>"
+      },
+      "id": "a3c5e7f9-1d4b-6e8a-2f5c-7e9a1c3a5c7e",
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [3100, 300],
+      "credentials": {
+        "smtp": {
+          "id": "gmail_smtp",
+          "name": "Gmail SMTP"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Filter Real Estate Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Real Estate Emails": {
+      "main": [
+        [
+          {
+            "node": "Parse Property Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Property Details": {
+      "main": [
+        [
+          {
+            "node": "Scrape Property Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Property Page": {
+      "main": [
+        [
+          {
+            "node": "Extract Enhanced Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Enhanced Details": {
+      "main": [
+        [
+          {
+            "node": "Build Airbnb Search URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Airbnb Search URL": {
+      "main": [
+        [
+          {
+            "node": "Scrape Airbnb Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Airbnb Competitors": {
+      "main": [
+        [
+          {
+            "node": "Parse Competitor Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Competitor Data": {
+      "main": [
+        [
+          {
+            "node": "AI Market Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Market Analysis": {
+      "main": [
+        [
+          {
+            "node": "Process AI Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process AI Analysis": {
+      "main": [
+        [
+          {
+            "node": "Filter High Potential Properties",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter High Potential Properties": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram Alert": {
+      "main": [
+        [
+          {
+            "node": "Log to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Send Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "id": "str-investment-analyzer",
+  "tags": [
+    {
+      "createdAt": "2024-12-20T10:00:00.000Z",
+      "updatedAt": "2024-12-20T10:00:00.000Z",
+      "id": "str-investment",
+      "name": "STR Investment"
+    }
+  ]
+}

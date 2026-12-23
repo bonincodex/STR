@@ -1,0 +1,75 @@
+{
+  "system": {
+    "name": "STR Investment Analysis System",
+    "version": "1.0.0",
+    "description": "Automated Short-Term Rental Investment Analysis Platform"
+  },
+  "ports": {
+    "n8n_port": 5678,
+    "dashboard_port": 5000,
+    "api_port": 8080
+  },
+  "services": {
+    "auto_backup": true,
+    "monitoring": true,
+    "auto_restart": true,
+    "health_checks": true
+  },
+  "startup": {
+    "startup_delay": 5,
+    "health_check_timeout": 30,
+    "restart_attempts": 3,
+    "restart_delay": 10
+  },
+  "database": {
+    "backup_interval": "daily",
+    "retention_days": 30,
+    "auto_vacuum": true
+  },
+  "monitoring": {
+    "check_interval": 30,
+    "alert_thresholds": {
+      "cpu_percent": 85,
+      "memory_percent": 90,
+      "disk_percent": 90,
+      "response_time_ms": 5000
+    },
+    "log_retention_days": 7
+  },
+  "backup": {
+    "schedule": "daily",
+    "retention_count": 30,
+    "compression": true,
+    "include_logs": false
+  },
+  "security": {
+    "enable_auth": true,
+    "session_timeout": 3600,
+    "max_login_attempts": 5,
+    "lockout_duration": 300
+  },
+  "analysis": {
+    "max_properties_per_search": 100,
+    "analysis_timeout": 300,
+    "cache_results": true,
+    "cache_duration": 3600
+  },
+  "notifications": {
+    "email_alerts": true,
+    "telegram_alerts": false,
+    "alert_levels": ["error", "warning"],
+    "daily_summary": true
+  },
+  "performance": {
+    "max_concurrent_analyses": 5,
+    "request_timeout": 30,
+    "retry_attempts": 3,
+    "rate_limit_per_minute": 60
+  },
+  "logging": {
+    "level": "INFO",
+    "max_file_size": "10MB",
+    "backup_count": 5,
+    "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  }
+}

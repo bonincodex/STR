@@ -1,0 +1,22 @@
+快速启动
+
+### Windows系统
+
+```batch
+# 方式1：双击 quick_start.bat
+    或者 双击 start_full_system.bat
+
+# 方式2：命令行
+cd D:\repo\STR
+quick_start.bat
+或者 start_full_system.bat
+```
+
+### Linux/macOS系统
+
+```bash
+cd /path/to/STR
+chmod +x quick_start.sh
+./quick_start.sh
+```
+
