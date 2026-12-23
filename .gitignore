@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+*credentials*.json
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*test_output*.txt
+__pycache__/
+*.pyc
+.venv/
